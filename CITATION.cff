@@ -13,9 +13,9 @@ type: software
 version: "0.0.10"
 date-released: "2026-12-03"
 authors:
-  - alias: joungminsung
-repository-code: "https://github.com/joungminsung/openphoneuse"
-url: "https://github.com/joungminsung/openphoneuse"
+  - alias: hemanth
+repository-code: "https://github.com/hemanth/openphoneuse"
+url: "https://github.com/hemanth/openphoneuse"
 license: MIT
 keywords:
   - phone use

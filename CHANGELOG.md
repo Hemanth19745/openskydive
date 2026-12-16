@@ -98,6 +98,6 @@ First release.
 
 Anyone with an earlier test build must uninstall it first: those were signed with a different key and carry a higher version code.
 
-[0.0.3]: https://github.com/joungminsung/openphoneuse/releases/tag/v0.0.3
-[0.0.2]: https://github.com/joungminsung/openphoneuse/releases/tag/v0.0.2
-[0.0.1]: https://github.com/joungminsung/openphoneuse/releases/tag/v0.0.1
+[0.0.3]: https://github.com/hemanth/openphoneuse/releases/tag/v0.0.3
+[0.0.2]: https://github.com/hemanth/openphoneuse/releases/tag/v0.0.2
+[0.0.1]: https://github.com/hemanth/openphoneuse/releases/tag/v0.0.1

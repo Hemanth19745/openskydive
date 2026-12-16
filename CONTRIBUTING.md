@@ -56,7 +56,7 @@ By contributing you agree that your work is released under the project's [MIT li
 | Python 3 and `adb` | Only for the benchmark. The scripts use the standard library alone. |
 
 ```bash
-git clone https://github.com/joungminsung/openphoneuse.git
+git clone https://github.com/hemanth/openphoneuse.git
 cd openphoneuse
 ```
 
@@ -81,7 +81,7 @@ Now check that everything works:
 
 CI runs these same two tasks with JDK 17. On Windows, use `gradlew.bat` in `cmd` or PowerShell.
 
-The repository is `github.com/joungminsung/openphoneuse` and the Android package id is `com.phoneuse`, so source lives under `app/src/main/java/com/phoneuse/`.
+The repository is `github.com/hemanth/openphoneuse` and the Android package id is `com.phoneuse`, so source lives under `app/src/main/java/com/phoneuse/`.
 
 ## Run the tests
 
