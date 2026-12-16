@@ -210,6 +210,8 @@ class SettingsStore internal constructor(
 
     /** Settings "답 소리 내어 읽기": replies are read aloud when a run ends; off by default. */
     val readAloud: Flow<Boolean> = store.data.map { it[READ_ALOUD] ?: false }
+    /** Skydive fast voice flow: low-latency execution, auto-confirmed routine actions, spoken replies and auto-relisten. */
+    val fastFlow: Flow<Boolean> = store.data.map { it[FAST_FLOW] ?: false }
     val screenContent: Flow<ScreenContent> = store.data.map { prefs -> enumOf(prefs[SCREEN_CONTENT], ScreenContent.ALL) }
 
     val notificationsAsked: Flow<Boolean> = store.data.map { it[NOTIF_ASKED] ?: false }
@@ -425,6 +427,10 @@ class SettingsStore internal constructor(
         store.edit { it[READ_ALOUD] = v }
     }
 
+    suspend fun setFastFlow(v: Boolean) {
+        store.edit { it[FAST_FLOW] = v }
+    }
+
     suspend fun setScreenContent(v: ScreenContent) {
         store.edit { it[SCREEN_CONTENT] = v.name }
     }
@@ -513,6 +519,7 @@ class SettingsStore internal constructor(
         private val VOICE_LANG = stringPreferencesKey("voice_language")
         private val DICTATION_WAIT_SECONDS = intPreferencesKey("dictation_wait_seconds")
         private val READ_ALOUD = booleanPreferencesKey("read_aloud")
+        private val FAST_FLOW = booleanPreferencesKey("fast_flow")
         private val SCREEN_CONTENT = stringPreferencesKey("screen_content")
 
         private inline fun <reified E : Enum<E>> enumOf(name: String?, default: E): E =

@@ -51,6 +51,7 @@ import com.phoneuse.ui.theme.StopCircle
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.voice.VoiceBar
 import com.phoneuse.ui.voice.rememberDraftVoiceInput
+import com.phoneuse.ui.voice.rememberFlowVoiceInput
 
 /**
  * The pill-shaped input from the boards: the + attach button (× while the attach sheet is open), multi-line
@@ -75,10 +76,31 @@ fun Composer(
     attachOpen: Boolean = false,
     onAttach: (() -> Unit)? = null,
     hasAttachments: Boolean = false,
+    fastFlow: Boolean = false,
+    relistenTick: Int = 0,
+    onVoiceCommand: ((String) -> Unit)? = null,
+    onVoiceCancel: () -> Unit = {},
 ) {
     val c = pu
-    val voice = key(conversationId) {
-        rememberDraftVoiceInput(onAppendSpeech, enabled = showMic)
+    val draftVoice = key(conversationId) {
+        rememberDraftVoiceInput(onAppendSpeech, enabled = showMic && !fastFlow)
+    }
+    val flowVoice = key(conversationId) {
+        rememberFlowVoiceInput(
+            onSpeakCommand = { spoken ->
+                val handler = onVoiceCommand
+                if (handler != null) handler(spoken) else onAppendSpeech(spoken)
+            },
+            onFallbackDraft = onAppendSpeech,
+            onEnded = onVoiceCancel,
+            enabled = showMic && fastFlow,
+        )
+    }
+    val voice = if (fastFlow) flowVoice else draftVoice
+    LaunchedEffect(relistenTick, fastFlow, showMic) {
+        if (relistenTick > 0 && fastFlow && showMic) {
+            voice.startIfIdle()
+        }
     }
     val listening = voice.state.active
     // A confirmation hides the mic. Keep the words that were already visible.
@@ -110,7 +132,15 @@ fun Composer(
             label = "composerVoice",
         ) { active ->
             if (active) {
-                VoiceBar(voice.state, onCancel = voice::cancel, onDone = voice::done, onRetry = voice::toggle)
+                VoiceBar(
+                    voice.state,
+                    onCancel = {
+                        onVoiceCancel()
+                        voice.cancel()
+                    },
+                    onDone = voice::done,
+                    onRetry = voice::toggle,
+                )
             } else {
                 Row(
                     Modifier.fillMaxWidth(),

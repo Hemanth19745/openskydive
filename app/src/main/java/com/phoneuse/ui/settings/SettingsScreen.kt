@@ -201,6 +201,7 @@ fun SettingsScreen(
     val voice by settings.voiceLanguage.collectAsState(SettingsStore.DEFAULT_VOICE_LANGUAGE)
     val dictationWait by settings.dictationWaitSeconds.collectAsState(SettingsStore.DEFAULT_DICTATION_WAIT_SECONDS)
     val readAloud by settings.readAloud.collectAsState(false)
+    val fastFlow by settings.fastFlow.collectAsState(false)
     val screenContent by settings.screenContent.collectAsState(ScreenContent.ALL)
 
     if (permissionsOpen) {
@@ -304,6 +305,11 @@ fun SettingsScreen(
                     tr("The AI judges from the screen whether a step pays, sends or deletes, and asks you then. Off: keyword checks only", "AI가 조작하면서 화면을 보고 결제·전송·삭제인지 직접 판단해 그때 확인을 받아요. 끄면 키워드 검사만 해요"),
                     riskJudge,
                 ) { v -> scope.launch { settings.setRiskJudge(v) } }
+                SwitchRow(
+                    tr("Fast voice flow (Skydive)", "빠른 음성 흐름 (Skydive)"),
+                    tr("Speaks replies aloud, listens again automatically after voice tasks, runs low-latency steps, and auto-runs send, change and delete actions without confirmation cards (payments and passwords still confirm)", "답을 소리 내어 읽고 음성 작업 뒤 자동으로 다시 들으며, 빠른 저지연 단계로 실행해요. 전송·변경·삭제는 확인 카드 없이 바로 실행돼요(결제·송금과 비밀번호는 계속 보호돼요)"),
+                    fastFlow,
+                ) { v -> scope.launch { settings.setFastFlow(v) } }
                 ValueRow(tr("Press and hold side button", "측면 버튼 길게 누르기"), label(ASSIST_LABELS, assistAction), onClick = { choice = Choice.ASSIST })
                 ValueRow(tr("Control speed", "조작 속도"), label(SPEED_LABELS, speed), onClick = { choice = Choice.SPEED })
             }

@@ -59,10 +59,13 @@ data class SettlePolicy(
     }
 }
 
-/** Settings "조작 속도", kept in step with the setting by AppGraph; read on every settle. */
+/** Settings "조작 속도" and Skydive fast flow, kept in step with SettingsStore by AppGraph; read on every settle. */
 object SettleSpeed {
     @Volatile
     var scale: Double = 1.0
+
+    @Volatile
+    var fastFlow: Boolean = false
 }
 
 /**

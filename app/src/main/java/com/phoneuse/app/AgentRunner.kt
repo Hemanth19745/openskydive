@@ -2,6 +2,7 @@ package com.phoneuse.app
 
 import com.phoneuse.i18n.tr
 import android.content.Context
+import android.content.Intent
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -60,8 +61,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -178,6 +182,21 @@ class AgentRunner(
     /** The message of the current run, or of the last run once it ended (the home-screen task widget's title). */
     val currentTask: StateFlow<String> = _currentTask.asStateFlow()
 
+    /** Emitted once a run finishes (after saving and starting any TTS) so continuous voice flows can relisten. */
+    data class TurnCompletion(
+        val conversationId: Long?,
+        val source: Source,
+        val voiceInitiated: Boolean,
+        val fastFlow: Boolean,
+        val outcome: RunOutcome,
+        val cancelled: Boolean,
+        val stayInApp: Boolean,
+        val spoken: Boolean,
+    )
+
+    private val _turnCompletions = MutableSharedFlow<TurnCompletion>(extraBufferCapacity = 8)
+    val turnCompletions: SharedFlow<TurnCompletion> = _turnCompletions.asSharedFlow()
+
     /** Settings "방해하지 않는 시간", kept current; result notifications inside it arrive silently. */
     @Volatile private var quietHours = QuietHours()
 
@@ -268,6 +287,8 @@ class AgentRunner(
         suggested: Boolean = false,
         /** No "already running" toast: a routine firing in the background defers its run by itself. */
         quiet: Boolean = source == Source.ROUTINE,
+        /** True when this run was launched by voice input (used for continuous voice relisten in Fast Flow). */
+        voiceInitiated: Boolean = false,
     ): Boolean {
         if (source == Source.ASSIST && PhoneUseAccessibilityService.instance?.overlay == null) {
             if (!quiet) toast(if (running.value) tr("Already running", "이미 실행 중이에요") else NO_SERVICE)
@@ -285,7 +306,7 @@ class AgentRunner(
             overlay = o
             session = o
             // Lazy: the job is published before it can run, so stop() can never miss it.
-            scope.launch(start = CoroutineStart.LAZY) { run(conversationId, text, source, o, files, routine, suggested) }
+            scope.launch(start = CoroutineStart.LAZY) { run(conversationId, text, source, o, files, routine, suggested, voiceInitiated) }
                 .also { job = it }
         }
         if (launched == null) {
@@ -335,12 +356,13 @@ class AgentRunner(
         attachments: List<Attachment> = emptyList(),
         routine: RoutineRun? = null,
         suggested: Boolean = false,
+        voiceInitiated: Boolean = false,
     ) {
         // The run's state lives in [RunState] and its body in [runBody]: the end below stays in a small method.
         // A Stop used to abort the process here (ART: 'divide by zero' with a pending JobCancellationException)
         // while this cleanup sat at the end of the very large body, so nothing was saved, the chat never came
         // back and the running-task notification stayed.
-        val st = RunState(RunSteps { _liveSteps.value = it })
+        val st = RunState(RunSteps { _liveSteps.value = it }, voiceInitiated = voiceInitiated)
         try {
             runBody(st, conversationId, text, source, overlay, attachments, routine, suggested)
         } finally {
@@ -354,6 +376,7 @@ class AgentRunner(
                         st.usedMemories, st.remembered.toList(), st.forgotten.toList(), st.runSteps.finish(), st.runCards.toList(),
                         st.runExecutor?.thirdPartySeen == true, st.cancelled, source, st.learned, st.tipsOn, st.modelCalls.get(),
                         st.deviceUsed, st.stayInApp, st.outcome, st.runTitle, routine, st.serviceLost.get(), st.failureCode,
+                        st.fastFlow, st.voiceInitiated,
                     ),
                     runJob,
                 )
@@ -446,8 +469,10 @@ class AgentRunner(
             // Built from settings only (not from where the message came from): a card run's instructions and
             // tools match a typed run's, and remember is refused there instead. Toggling memory, web search
             // or a connector failing still changes them, and costs that message its cache hit.
+            val fastFlow = source != Source.ROUTINE && settings.fastFlow.first()
+            st.fastFlow = fastFlow
             val instructions = AgentPrompt.build(personalization, policy.inject, policy.offerRemember, settings.webSearch.first())
-            val memoryNote = AgentPrompt.memoryNote(chosen, policy.inject)
+            val memoryNote = fastFlowNote(AgentPrompt.memoryNote(chosen, policy.inject), fastFlow)
             val title = chats.conversations().first().firstOrNull { it.id == id }?.title
             st.runTitle = title
             st.progress = watchProgress(id, title ?: text)
@@ -461,14 +486,17 @@ class AgentRunner(
                 Log.w(TAG, "connectors unavailable: ${e.javaClass.simpleName}")
                 null
             }
-            val options = ModelOptions(
-                // Routines use the light model when "루틴은 가벼운 모델로" is on.
-                if (source == Source.ROUTINE) settings.routineModel.first() else settings.model.first(),
-                settings.fastMode.first(),
-                settings.reasoningEffort.first().name.lowercase(),
-                webSearch = settings.webSearch.first(),
-                promptCacheKey = "phoneuse-conversation-$id",
-                verbosity = personalization.length.verbosity,
+            val options = fastFlowOptions(
+                ModelOptions(
+                    // Routines use the light model when "루틴은 가벼운 모델로" is on.
+                    if (source == Source.ROUTINE) settings.routineModel.first() else settings.model.first(),
+                    settings.fastMode.first(),
+                    settings.reasoningEffort.first().name.lowercase(),
+                    webSearch = settings.webSearch.first(),
+                    promptCacheKey = "phoneuse-conversation-$id",
+                    verbosity = personalization.length.verbosity,
+                ),
+                fastFlow,
             )
             val model = backend.client(options, http)
             // The fast helper (delegate): the provider's light model at low effort, unless the run already uses it
@@ -532,6 +560,7 @@ class AgentRunner(
                     fixedSend = routine?.fixedSend,
                     appContext = context,
                     inlineRisk = settings.riskJudge.first(),
+                    fastFlow = fastFlow,
                 ).also {
                     // A suggestion's prompt came from screen text, so the run is third-party from its first step;
                     // so is a run with MCP tools, whose descriptions the server wrote (and may change any time).
@@ -547,6 +576,7 @@ class AgentRunner(
                 } else {
                     null
                 },
+                describePreviousStep = !fastFlow,
                 routes = routes.takeIf { policy.appTips },
             )
             steps = st.runSteps
@@ -660,8 +690,9 @@ class AgentRunner(
     }
 
     /** One run's state, filled in by [runBody] and read by run()'s end; fields, not locals of the very large body. */
-    private class RunState(val runSteps: RunSteps) {
+    private class RunState(val runSteps: RunSteps, val voiceInitiated: Boolean = false) {
         @Volatile var cancelled = false
+        @Volatile var fastFlow = false
         @Volatile var conversation: Long? = null
         // The assistant reply stored when the run ends; null stores nothing.
         @Volatile var reply: String? = null
@@ -717,6 +748,8 @@ class AgentRunner(
         val routine: RoutineRun?,
         val serviceLost: Boolean,
         val failureCode: String?,
+        val fastFlow: Boolean,
+        val voiceInitiated: Boolean,
     )
 
     /** The end of a run: touches back, the reply stored, usage and tips recorded, and the user told. */
@@ -784,9 +817,31 @@ class AgentRunner(
         val shouldReturn = ReturnPolicy.shouldReturn(e.source, usedDevice, e.stayInApp, e.outcome)
         // Finish any open dictation before bringing another activity forward or reading the reply aloud.
         val last = e.overlay.release(if (e.cancelled || shouldReturn) 0 else RESULT_LINGER_MS, runJob)
+        var spoken = false
         if (id != null && answer != null && !e.cancelled && e.source != Source.ROUTINE) {
             guarded("read aloud") {
-                if (settings.readAloud.first()) ReadAloud.speak(context, answer, settings.voiceLanguage.first().tag)
+                if (e.fastFlow || settings.readAloud.first()) {
+                    ReadAloud.speak(context, answer, settings.voiceLanguage.first().tag)
+                    spoken = true
+                }
+            }
+        }
+        _turnCompletions.tryEmit(
+            TurnCompletion(id, e.source, e.voiceInitiated, e.fastFlow, e.outcome, e.cancelled, e.stayInApp, spoken),
+        )
+        if (id != null && shouldRelistenAssist(e.fastFlow, e.voiceInitiated, e.source, e.outcome, e.cancelled, e.stayInApp)) {
+            scope.launch {
+                if (spoken) ReadAloud.awaitDone()
+                if (!running.value && settings.fastFlow.first()) {
+                    val host = PhoneUseAccessibilityService.instance ?: return@launch
+                    runCatching {
+                        host.startActivity(
+                            Intent(host, com.phoneuse.assist.AssistVoiceActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                                .putExtra(com.phoneuse.assist.AssistVoiceActivity.EXTRA_CONVERSATION, id),
+                        )
+                    }
+                }
             }
         }
         var returned = false
@@ -965,3 +1020,24 @@ class AgentRunner(
         val ERROR: String get() = tr("Something went wrong", "오류가 발생했어요")
     }
 }
+
+/** In Fast Flow mode, forces priority fast tier + low reasoning effort + concise verbosity for rapid execution. */
+internal fun fastFlowOptions(base: ModelOptions, fastFlow: Boolean): ModelOptions =
+    if (!fastFlow) base else base.copy(fast = true, effort = "low", verbosity = "low")
+
+/** Prepends the Skydive fast-flow execution hint to the per-message developer note without altering system instructions. */
+internal fun fastFlowNote(memoryNote: String?, fastFlow: Boolean): String? {
+    if (!fastFlow) return memoryNote
+    val directive = "[Fast Flow] Act immediately using batch and direct controls, avoid unnecessary confirmation questions, and reply briefly in 1-2 plain spoken sentences (no tables or markdown formatting)."
+    return if (memoryNote.isNullOrBlank()) directive else "$directive\n\n$memoryNote"
+}
+
+/** Whether an assistant voice run should re-open voice listening after speaking its result. */
+internal fun shouldRelistenAssist(
+    fastFlow: Boolean,
+    voiceInitiated: Boolean,
+    source: Source,
+    outcome: RunOutcome,
+    cancelled: Boolean,
+    stayInApp: Boolean,
+): Boolean = fastFlow && voiceInitiated && source == Source.ASSIST && !cancelled && outcome == RunOutcome.FINISHED && !stayInApp

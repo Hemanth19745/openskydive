@@ -11,6 +11,7 @@ internal object ToolRegistry {
         val phone = PhoneModule(
             d.phone, d.device, d.confirming, d.runTainted, d.historyTainted,
             asks = d.gate, userAskedCall = d.userAskedCall, userAskedAlarm = d.userAskedAlarm, userAskedTimer = d.userAskedTimer,
+            fastFlow = d.fastFlow,
         )
         return listOfNotNull(
             d.screen,

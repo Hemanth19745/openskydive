@@ -60,6 +60,13 @@ class VoiceInput internal constructor(
 ) {
     val state: VoiceState by stateHolder
 
+    /** Starts listening only when currently idle or showing an error (no-op while active). */
+    fun startIfIdle() {
+        if (state.phase == VoicePhase.IDLE || state.phase == VoicePhase.ERROR) {
+            if (!cancelPending()) begin()
+        }
+    }
+
     /** The mic: starts listening, or finishes when already listening (tap the mic again to stop). */
     fun toggle() {
         when (state.phase) {
@@ -224,6 +231,28 @@ fun rememberVoiceInput(
 fun rememberDraftVoiceInput(onAppendSpeech: (String) -> Unit, enabled: Boolean = true): VoiceInput {
     val voice = rememberVoiceInput(onText = onAppendSpeech, onInterrupted = onAppendSpeech, canStart = { enabled })
     // Preserve recognised words before the activity saves its draft, including on rotation.
+    InterruptOnPause(voice)
+    return voice
+}
+
+/**
+ * Skydive continuous voice flow: submits recognised commands at end-of-speech ([onSpeakCommand]) without tapping Send,
+ * while partial words interrupted on pause still go to [onFallbackDraft].
+ */
+@Composable
+fun rememberFlowVoiceInput(
+    onSpeakCommand: (String) -> Unit,
+    onFallbackDraft: (String) -> Unit,
+    onEnded: () -> Unit = {},
+    enabled: Boolean = true,
+): VoiceInput {
+    val voice = rememberVoiceInput(
+        onText = onSpeakCommand,
+        onEnd = onEnded,
+        onInterrupted = onFallbackDraft,
+        canStart = { enabled },
+        sendsWithoutTap = true,
+    )
     InterruptOnPause(voice)
     return voice
 }

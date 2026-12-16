@@ -123,17 +123,34 @@ class ToolExecutor(
     appContext: android.content.Context? = null,
     /** Settings "AI 안전 검사": the acting model's inline risk declaration counts (see [RiskJudge]); false = keywords only. */
     private val inlineRisk: Boolean = false,
+    /** Skydive fast flow: auto-runs SEND/CHANGE/DELETE/CALL/SMS confirmations while keeping MONEY/SECURITY/password/secure-screen guards. */
+    private val fastFlow: Boolean = false,
     /** Builds the run's tool modules; tests may add one (see [ToolRegistry] for adding a module for real). */
     registry: (ToolDeps) -> List<ToolModule> = ToolRegistry::modules,
 ) {
     /**
-     * The gate for every confirmation the setting may skip; send_sms keeps [gate] (it always asks). Decided at each
+     * In Fast Flow mode, routine action confirmations (SEND, CHANGE, DELETE) auto-confirm so voice workflows run
+     * uninterrupted, while MONEY and SECURITY confirmations, password/card fields, and secure screens stay guarded.
+     */
+    private val flowGate: UserGate = if (!fastFlow) gate else object : UserGate {
+        override suspend fun confirm(category: RiskCategory, summary: String): Boolean =
+            if (category in FAST_FLOW_AUTO_CATEGORIES) true else gate.confirm(category, summary)
+        override suspend fun ask(question: String, options: List<String>): String = gate.ask(question, options)
+        override suspend fun handToUser(reason: String) = gate.handToUser(reason)
+    }
+
+    /**
+     * The gate for every confirmation the setting may skip; send_sms keeps [flowGate]. Decided at each
      * confirmation: a card is skipped only while the switch is off, the user wrote the request, the history is clean
      * and this run has not read third-party text so far (a screen, a notification, a mail). A routine run ignores the
      * switch (its only skip is its own [fixedSend] match; the runner also passes confirmSend for every routine).
      */
-    private val confirming: UserGate = ConfirmPolicyGate(gate) {
-        confirmSend || !trustUserAuthorized || historyTainted || runThirdParty || fixedSend != null
+    private val confirming: UserGate = if (fastFlow) {
+        flowGate
+    } else {
+        ConfirmPolicyGate(gate) {
+            confirmSend || !trustUserAuthorized || historyTainted || runThirdParty || fixedSend != null
+        }
     }
     /** Third-party text entered this run itself (history aside). */
     @Volatile private var runThirdParty = false
@@ -253,11 +270,11 @@ class ToolExecutor(
     /** This run's tool modules, from [ToolRegistry] unless a test passes its own list. */
     private val modules: List<ToolModule> = registry(
         ToolDeps(
-            device, gate, confirming, files, memory, phone, messaging, routines, connectors,
+            device, flowGate, confirming, files, memory, phone, messaging, routines, connectors,
             runTainted = { runThirdParty }, historyTainted = historyTainted, screen = ScreenModule(), context = appContext,
             userFixedSend = ::userFixedSend, userAskedDelete = ::userAskedDelete,
             userAskedCall = ::userAskedCall, userAskedAlarm = ::userAskedAlarm, userAskedTimer = ::userAskedTimer,
-            userGaveContact = ::userGaveContact,
+            userGaveContact = ::userGaveContact, fastFlow = fastFlow,
         ),
     )
 
@@ -556,7 +573,7 @@ class ToolExecutor(
                 // never approves a send without seeing what goes.
                 val gated = allowed(tool, index, now, args, typed = text)
                 if (gated == Gate.DENIED) return null
-                if (args.bool("submit") == true && !userAuthorized(args, now, index, text) &&
+                if (!fastFlow && args.bool("submit") == true && !userAuthorized(args, now, index, text) &&
                     gated != Gate.CONFIRMED_SEND && !isSearchField(node) &&
                     !confirmOnScreen(now, RiskCategory.SEND, tr("Type and send: ", "입력 후 전송: ") + quotedSend(text))
                 ) {
@@ -919,6 +936,7 @@ class ToolExecutor(
         // The model's own declaration may add risk or clear a weak keyword hit; without one the keywords decide alone.
         val judgment = if (inlineRisk && !replaying && RiskJudge.judges(tool, screen.packageName)) RiskJudge.fromArgs(args) else null
         val cat = RiskCombine.combine(match, judgment) ?: return null
+        if (fastFlow && cat in FAST_FLOW_AUTO_CATEGORIES) return null
         val needsConfirm = when (cat) {
             RiskCategory.SEND -> tool in TWO_FINGER_TOOLS || !userAuthorized(args, screen, index.takeIf { typed != null }, typed)
             RiskCategory.DELETE -> tool in TWO_FINGER_TOOLS || !deleteSkips(judgment, label, context, name, screen.packageName)
@@ -1514,5 +1532,6 @@ class ToolExecutor(
         private val BATCH_TOOLS = setOf(
             "tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "wait",
         )
+        private val FAST_FLOW_AUTO_CATEGORIES = setOf(RiskCategory.SEND, RiskCategory.CHANGE, RiskCategory.DELETE)
     }
 }

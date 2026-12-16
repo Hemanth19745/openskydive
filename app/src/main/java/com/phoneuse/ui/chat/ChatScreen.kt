@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.activity.compose.LocalActivity
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -62,6 +67,8 @@ import com.phoneuse.chat.MessageRole
 import kotlinx.coroutines.launch
 import java.time.ZonedDateTime
 import com.phoneuse.app.ChatCard
+import com.phoneuse.app.ReadAloud
+import com.phoneuse.app.RunOutcome
 import com.phoneuse.chat.Attachment
 import com.phoneuse.files.AttachmentStore
 import com.phoneuse.phone.NotificationStore
@@ -122,6 +129,8 @@ fun ChatScreen(
     onOpenDigest: () -> Unit = {},
     /** Scroll position and attach sheet; held by the caller so they survive flex mode, where no chat is drawn. */
     paneState: ChatPaneState = remember { ChatPaneState() },
+    fastFlow: Boolean = false,
+    onToggleFastFlow: () -> Unit = {},
 ) {
     val c = pu
     val messages by vm.messages.collectAsState()
@@ -142,6 +151,27 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     val store = remember { AttachmentStore(context) }
     var attachOpen by paneState::attachOpen
+    var voiceFlowActive by rememberSaveable { mutableStateOf(false) }
+    var relistenTick by remember { mutableStateOf(0) }
+    val lifecycle = (LocalActivity.current as? LifecycleOwner)?.lifecycle
+    LaunchedEffect(fastFlow) {
+        if (!fastFlow) voiceFlowActive = false
+    }
+    LaunchedEffect(vm, fastFlow, lifecycle) {
+        if (!fastFlow) return@LaunchedEffect
+        vm.turnCompletions.collect { done ->
+            if (!voiceFlowActive || !done.fastFlow || !done.voiceInitiated) return@collect
+            if (done.cancelled || done.outcome != RunOutcome.FINISHED || done.stayInApp) {
+                voiceFlowActive = false
+                return@collect
+            }
+            if (done.spoken) ReadAloud.awaitDone()
+            lifecycle?.currentStateFlow?.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+            if (voiceFlowActive && fastFlow && !vm.running.value && vm.cardHere.value == null) {
+                relistenTick++
+            }
+        }
+    }
     val focus = remember { FocusRequester() }
     var focusRequest by remember { mutableStateOf(0) }
     LaunchedEffect(focusRequest) {
@@ -187,9 +217,15 @@ fun ChatScreen(
     val progress = layout == ChatPaneLayout.PROGRESS
     Column(modifier.fillMaxSize().background(c.bg)) {
         if (progress) {
-            ProgressHeader(onStop = { vm.stop() })
+            ProgressHeader(onStop = {
+                voiceFlowActive = false
+                vm.stop()
+            })
         } else {
-            TopBar(model, fast, showMenuButton, onMenu, onModelChip, onNewChat = onNewChat)
+            TopBar(model, fast, fastFlow, showMenuButton, onMenu, onModelChip, onToggleFastFlow, onNewChat = {
+                voiceFlowActive = false
+                onNewChat()
+            })
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -302,16 +338,27 @@ fun ChatScreen(
             ) {
                 AttachSheet(attach)
             }
+            if (voiceFlowActive && fastFlow) {
+                VoiceFlowBanner(running = runningHere, onStop = {
+                    voiceFlowActive = false
+                    ReadAloud.stop()
+                    if (runningHere) vm.stop()
+                })
+            }
             Composer(
                 conversationId = current,
                 value = input,
-                onValueChange = onInput,
+                onValueChange = { next ->
+                    if (next.text != input.text && next.text.isNotEmpty()) voiceFlowActive = false
+                    onInput(next)
+                },
                 onAppendSpeech = onAppendSpeech,
                 placeholder = when {
                     card is ChatCard.Confirm -> tr("Say here if you want it different", "다르게 하려면 여기에 말해요")
                     card is ChatCard.Ask -> tr("You can type another answer", "다른 답을 써도 돼요")
                     progress && runningHere -> tr("Instruct differently", "다르게 지시")
                     runningHere -> tr("You can instruct while I work", "작업 중에도 지시할 수 있어요")
+                    fastFlow -> tr("Speak or type to run fast", "말하거나 입력하면 바로 실행돼요")
                     attachOpen || pending.isNotEmpty() -> tr("Ask with the photo", "사진과 함께 물어보기")
                     home -> tr("Ask me anything", "무엇이든 말해 주세요")
                     else -> tr("Message or task", "메시지 또는 할 일")
@@ -320,11 +367,27 @@ fun ChatScreen(
                 running = runningHere,
                 showMic = card !is ChatCard.Confirm,
                 onSend = { submit() },
-                onStop = { vm.stop() },
+                onStop = {
+                    voiceFlowActive = false
+                    ReadAloud.stop()
+                    vm.stop()
+                },
                 focusRequester = focus,
                 attachOpen = attachOpen,
                 onAttach = { attachOpen = !attachOpen },
                 hasAttachments = pending.isNotEmpty(),
+                fastFlow = fastFlow,
+                relistenTick = relistenTick,
+                onVoiceCommand = { spoken ->
+                    if (vm.sendVoice(spoken)) {
+                        voiceFlowActive = true
+                        attachOpen = false
+                    } else {
+                        voiceFlowActive = false
+                        Toast.makeText(context, tr("Couldn't start voice command right now", "지금은 음성 명령을 시작할 수 없어요"), Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onVoiceCancel = { voiceFlowActive = false },
             )
         }
     }
@@ -334,9 +397,11 @@ fun ChatScreen(
 private fun TopBar(
     model: String,
     fast: Boolean,
+    fastFlow: Boolean,
     showMenuButton: Boolean,
     onMenu: () -> Unit,
     onModelChip: () -> Unit,
+    onToggleFastFlow: () -> Unit,
     onNewChat: () -> Unit,
 ) {
     val c = pu
@@ -369,7 +434,63 @@ private fun TopBar(
                 Icon(PuIcons.ChevronDown, null, tint = c.textSub, modifier = Modifier.size(14.dp))
             }
         }
+        Row(
+            Modifier
+                .height(32.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(if (fastFlow) c.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
+                .border(1.dp, if (fastFlow) c.accentBorder else c.line, RoundedCornerShape(16.dp))
+                .clickable(role = Role.Switch, onClick = onToggleFastFlow)
+                .semantics { contentDescription = tr("Fast voice flow", "빠른 음성 흐름") }
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(PuIcons.Bolt, null, tint = if (fastFlow) c.accentText else c.textSub, modifier = Modifier.size(14.dp))
+            Text(
+                tr("Flow", "빠른 흐름"),
+                fontSize = 12.sp,
+                fontWeight = if (fastFlow) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (fastFlow) c.accentText else c.textSub,
+                maxLines = 1,
+            )
+        }
         IconBtn(PuIcons.Plus, tr("New chat", "새 대화"), onNewChat)
+    }
+}
+
+@Composable
+private fun VoiceFlowBanner(running: Boolean, onStop: () -> Unit) {
+    val c = pu
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(c.accentSoft)
+            .border(1.dp, c.accentBorder, shape)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(PuIcons.Mic, null, tint = c.accentText, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (running) tr("Skydive voice flow running", "Skydive 빠른 흐름 실행 중") else tr("Skydive voice flow active", "Skydive 음성 흐름 켜짐"),
+            Modifier.weight(1f),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = c.accentText,
+        )
+        Text(
+            tr("End", "종료"),
+            Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button, onClick = onStop)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = c.accentText,
+        )
     }
 }
 

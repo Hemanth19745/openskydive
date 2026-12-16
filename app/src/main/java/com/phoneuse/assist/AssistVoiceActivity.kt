@@ -97,7 +97,7 @@ class AssistVoiceActivity : ComponentActivity() {
         if (id != null) {
             VoiceBridge.deliver(id, text)
         } else if (!text.isNullOrBlank()) {
-            val result = AssistSession.sender.submit(text, conversation) {}
+            val result = AssistSession.voiceSender.submit(text, conversation) {}
             // No sheet to keep open here: say why and keep the words visible.
             if (result is SubmitResult.Blocked) {
                 Toast.makeText(applicationContext, "${result.reason}: $text", Toast.LENGTH_LONG).show()

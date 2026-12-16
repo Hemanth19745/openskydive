@@ -98,9 +98,12 @@ object AppGraph {
         }
         voiceLanguage = settings.voiceLanguage.catch { emit(SettingsStore.DEFAULT_VOICE_LANGUAGE) }
             .stateIn(scope, SharingStarted.Eagerly, null)
-        // Settings "조작 속도": every settle of the agent reads it.
+        // Settings "조작 속도" and Skydive fast flow: every settle of the agent reads them.
         scope.launch {
             settings.controlSpeed.catch { emit(ControlSpeed.NORMAL) }.collect { SettleSpeed.scale = it.waitScale }
+        }
+        scope.launch {
+            settings.fastFlow.catch { emit(false) }.collect { SettleSpeed.fastFlow = it }
         }
         http = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)

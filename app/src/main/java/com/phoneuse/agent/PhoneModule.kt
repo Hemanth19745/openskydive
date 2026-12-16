@@ -75,6 +75,7 @@ internal class PhoneModule(
     private val userAskedCall: (names: List<String>, number: String) -> Boolean = { _, _ -> false },
     private val userAskedAlarm: () -> Boolean = { false },
     private val userAskedTimer: () -> Boolean = { false },
+    private val fastFlow: Boolean = false,
 ) : ToolModule {
     override val specs: List<ToolSpec> get() = PhoneToolSpecs.all
 
@@ -128,7 +129,7 @@ internal class PhoneModule(
                 "calendar_add" -> {
                     val draft = EventDraft(args.requireStr("title"), args.requireStr("start"), args.requireStr("end"), args.str("location"), args.int("reminder_min"))
                     val confirmed = args.bool("confirmed") == true
-                    if (confirmed) ConfirmGate.refusal(ConfirmKind.EVENT, a.trigger, tainted(), historyTainted)?.let { return fail(it) }
+                    if (confirmed && !fastFlow) ConfirmGate.refusal(ConfirmKind.EVENT, a.trigger, tainted(), historyTainted)?.let { return fail(it) }
                     reply(io { a.calendar!!.add(draft, confirmed) })
                 }
                 "next_alarm" -> reply(io { a.alarms!!.next() })
@@ -162,7 +163,7 @@ internal class PhoneModule(
                     val name = args.requireStr("name")
                     val uris = args.strings("uris")
                     val confirmed = args.bool("confirmed") == true
-                    if (confirmed) ConfirmGate.refusal(ConfirmKind.ALBUM, a.trigger, tainted(), historyTainted)?.let { return fail(it) }
+                    if (confirmed && !fastFlow) ConfirmGate.refusal(ConfirmKind.ALBUM, a.trigger, tainted(), historyTainted)?.let { return fail(it) }
                     reply(io { a.photos!!.album(name, uris, confirmed) })
                 }
                 "set_wallpaper" -> {
@@ -249,7 +250,7 @@ internal class PhoneModule(
             )
         }
         // In a run that read third-party text, the user sees the text before it becomes our own notification.
-        if ((tainted() || historyTainted) &&
+        if (!fastFlow && (tainted() || historyTainted) &&
             gate?.confirm(RiskCategory.CHANGE, tr("Schedule reminder: ${ReminderTime.describe(at, now)} \"${text.take(MAX_TEXT)}\"", "알림 예약: ${ReminderTime.describe(at, now)} \"${text.take(MAX_TEXT)}\"")) == false
         ) {
             return ToolResult("CANCELLED by user", null, null, null, fact = ActionFact.Declined)

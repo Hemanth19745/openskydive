@@ -594,7 +594,8 @@ class AccessibilityDeviceController(
 
     /** A plain screen read: a short quiet (or a stable tree, not while loading), capped by [timeoutMs]. */
     override suspend fun waitForIdle(timeoutMs: Long) {
-        val scaled = SETTLE.scaled(SettleSpeed.scale)
+        val base = if (SettleSpeed.fastFlow) FAST_SETTLE else SETTLE
+        val scaled = base.scaled(SettleSpeed.scale)
         val policy = scaled.copy(capMs = minOf(scaled.capMs, timeoutMs))
         settledSample = null
         minStart = SystemClock.uptimeMillis()
@@ -617,6 +618,14 @@ class AccessibilityDeviceController(
 
     /** The policy for [kind] (quick or full) and the full one. */
     private fun policies(kind: SettleKind, quick: Boolean): Pair<SettlePolicy, SettlePolicy> {
+        if (SettleSpeed.fastFlow) {
+            val fast = when (kind) {
+                SettleKind.ACTION -> FAST_SETTLE
+                SettleKind.APP -> FAST_APP_SETTLE
+                SettleKind.LINK -> FAST_LINK_SETTLE
+            }
+            return fast to fast
+        }
         val full = when (kind) {
             SettleKind.ACTION -> SETTLE
             SettleKind.APP -> APP_SETTLE
@@ -730,6 +739,11 @@ class AccessibilityDeviceController(
         val QUICK_SETTLE = SettlePolicy(firstEventMs = 250, quietMs = 150, capMs = 600, animatedCapMs = 400)
         val QUICK_APP_SETTLE = SettlePolicy(firstEventMs = 600, quietMs = 300, capMs = 1200, animatedCapMs = 900, sampleFromMs = 600)
         val QUICK_LINK_SETTLE = SettlePolicy(firstEventMs = 400, quietMs = 300, capMs = 1200, animatedCapMs = 800, sampleFromMs = 400)
+
+        /** Skydive high-speed flow settles: shorter caps for rapid voice-driven execution. */
+        val FAST_SETTLE = SettlePolicy(firstEventMs = 140, quietMs = 80, capMs = 350, stableGapMs = 70, animatedCapMs = 240)
+        val FAST_APP_SETTLE = SettlePolicy(firstEventMs = 350, quietMs = 120, capMs = 750, stableGapMs = 90, animatedCapMs = 500, sampleFromMs = 250)
+        val FAST_LINK_SETTLE = SettlePolicy(firstEventMs = 250, quietMs = 120, capMs = 700, stableGapMs = 90, animatedCapMs = 450, sampleFromMs = 200)
 
         /** How old a settle sample may be and still stand in for the read after the settle. */
         const val SAMPLE_REUSE_MS = 400L

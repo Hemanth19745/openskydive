@@ -12,11 +12,13 @@ import com.phoneuse.chat.ReplyExtras
 import com.phoneuse.chat.StepLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -34,6 +36,9 @@ interface ChatRunner {
     /** Search calls and citations reported for the current run so far. */
     val liveWebSearch: StateFlow<ReplyExtras> get() = NO_WEB_SEARCH
 
+    /** Emitted when a run finishes (used by continuous Fast Flow voice loop). */
+    val turnCompletions: Flow<AgentRunner.TurnCompletion> get() = emptyFlow()
+
     /**
      * Returns true when a run started. A null [conversationId] makes the runner create one. [fromCard] marks text
      * sent by a result-card button, which never authorizes a send by itself and never carries [attachments].
@@ -44,6 +49,9 @@ interface ChatRunner {
         fromCard: Boolean = false,
         attachments: List<Attachment> = emptyList(),
     ): Boolean
+
+    /** Launches a voice-initiated run (tracks continuous relisten in Skydive Fast Flow mode). */
+    fun sendVoice(conversationId: Long?, text: String): Boolean = send(conversationId, text, fromCard = false)
     fun steer(text: String): Boolean
     fun stop()
 
@@ -67,9 +75,12 @@ fun AgentRunner.asChatRunner(): ChatRunner {
         override val streamingText = runner.streamingText
         override val liveSteps = runner.liveSteps
         override val liveWebSearch = runner.liveWebSearch
+        override val turnCompletions = runner.turnCompletions
         override val card = runner.chatGate.card
         override fun send(conversationId: Long?, text: String, fromCard: Boolean, attachments: List<Attachment>) =
             (if (fromCard) Source.CARD else Source.APP).let { source -> runner.send(conversationId, text, source, source.allowed(attachments)) }
+        override fun sendVoice(conversationId: Long?, text: String): Boolean =
+            runner.send(conversationId, text, Source.APP, voiceInitiated = true)
         override fun steer(text: String) = runner.steer(text)
         override fun stop() = runner.stop()
         override suspend fun stopAndWait() = runner.stopAndWait()
@@ -108,6 +119,7 @@ class ChatViewModel(
     val streamingText: StateFlow<String> get() = runner.streamingText
     val liveSteps: StateFlow<List<StepLog>> get() = runner.liveSteps
     val liveWebSearch: StateFlow<ReplyExtras> get() = runner.liveWebSearch
+    val turnCompletions: Flow<AgentRunner.TurnCompletion> get() = runner.turnCompletions
     val card: StateFlow<ChatCard?> get() = runner.card
 
     /**
@@ -275,13 +287,18 @@ class ChatViewModel(
      * the shown conversation (a new one when none is shown). Returns false when nothing took the text,
      * so the composer can keep it. With [pending] attachments only a new run takes it (they are sent with it).
      */
-    fun send(text: String): Boolean {
+    fun send(text: String): Boolean = submitText(text, voice = false)
+
+    /** Sends a voice-recognized command immediately and marks it as voice-initiated for continuous relisten. */
+    fun sendVoice(text: String): Boolean = submitText(text, voice = true)
+
+    private fun submitText(text: String, voice: Boolean): Boolean {
         val t = text.trim()
         val draft = attachmentDraft().files
         val files = draft.value
-        if (t.isEmpty() && files.isEmpty()) return false
+        if (t.isEmpty() && (voice || files.isEmpty())) return false
         val open = runner.card.value
-        if (files.isNotEmpty() && (open != null || runner.running.value)) return false
+        if (!voice && files.isNotEmpty() && (open != null || runner.running.value)) return false
         return when {
             // Only a question of the run shown here; elsewhere the text is a steer or stays in the composer.
             open is ChatCard.Ask && open.belongsTo(_current.value) -> runner.answer(open.id, t)
@@ -294,15 +311,16 @@ class ChatViewModel(
                 val target = _current.value
                 if (target == null) {
                     staleActive = runner.activeConversation.value
-                    moveDraftOnFollow = true
+                    moveDraftOnFollow = !voice
                     following.value = true
                     typedAsk = t.takeIf { it.isNotEmpty() }
                 }
                 if (target != null) sentTo = target
-                runner.send(target, t, attachments = files).also { started ->
-                    if (started) {
+                val started = if (voice) runner.sendVoice(target, t) else runner.send(target, t, attachments = files)
+                started.also { ok ->
+                    if (ok && !voice) {
                         draft.value -= files.toSet()
-                    } else {
+                    } else if (!ok) {
                         sentTo = null
                         following.value = false
                         typedAsk = null

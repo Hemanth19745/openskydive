@@ -143,6 +143,15 @@ object AssistSession {
         )
     }
 
+    val voiceSender: AssistSender by lazy {
+        AssistSender(
+            CoroutineScope(SupervisorJob() + Dispatchers.Main),
+            send = { id, text -> AppGraph.runner.send(id, text, Source.ASSIST, voiceInitiated = true) },
+            blocker = { currentBlocker() },
+            sendSuggested = { id, text -> AppGraph.runner.send(id, text, Source.ASSIST, suggested = true, voiceInitiated = true) },
+        )
+    }
+
     /** Checked before the sheet hides, so a message that cannot run keeps the sheet and its text. */
     fun currentBlocker(): String? =
         assistBlocker(PhoneUseAccessibilityService.instance?.overlay != null, AppGraph.runner.running.value)
@@ -197,6 +206,9 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
                         onSend = { text, conversation, suggested ->
                             AssistSession.sender.submit(text, conversation, suggested) { hide() }
                         },
+                        onVoiceSend = { text, conversation ->
+                            AssistSession.voiceSender.submit(text, conversation, false) { hide() }
+                        },
                         onVoice = { conversation -> startVoice(conversation) },
                         onOpenAccessibility = { openAccessibilitySettings() },
                     )
@@ -220,7 +232,7 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
      * Checked on open and again just before the microphone starts. An unreadable lock state counts as locked, and an
      * unreadable screen state as off.
      */
-    private fun canListenOnOpen(action: AssistAction?, inSheetRecognizer: Boolean): Boolean {
+    private fun canListenOnOpen(action: AssistAction?, fastFlow: Boolean, inSheetRecognizer: Boolean): Boolean {
         val keyguard = context.getSystemService(KeyguardManager::class.java)
         val power = context.getSystemService(PowerManager::class.java)
         val accessibility = context.getSystemService(AccessibilityManager::class.java)
@@ -234,6 +246,7 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
             keyguardLocked = keyguard?.isKeyguardLocked != false,
             screenOn = power?.isInteractive == true,
             touchExploration = accessibility?.isTouchExplorationEnabled == true,
+            fastFlow = fastFlow,
         )
     }
 
@@ -286,9 +299,10 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
 @Composable
 private fun AssistSheet(
     lifecycle: Lifecycle,
-    canListenOnOpen: (action: AssistAction?, inSheetRecognizer: Boolean) -> Boolean,
+    canListenOnOpen: (action: AssistAction?, fastFlow: Boolean, inSheetRecognizer: Boolean) -> Boolean,
     onDismiss: () -> Unit,
     onSend: (text: String, conversation: Long?, suggested: Boolean) -> SubmitResult,
+    onVoiceSend: (text: String, conversation: Long?) -> SubmitResult,
     onVoice: (conversation: Long?) -> String?,
     onOpenAccessibility: () -> Unit,
 ) {
@@ -308,7 +322,7 @@ private fun AssistSheet(
     val voice = rememberSheetRecognizer(
         lifecycle,
         onText = { heard ->
-            val result = onSend(heard, target, false)
+            val result = onVoiceSend(heard, target)
             if (result is SubmitResult.Blocked) {
                 text = heard
                 notice = result.reason
@@ -334,12 +348,13 @@ private fun AssistSheet(
         } catch (e: Exception) {
             null
         }
-        if (action == AssistAction.SUGGEST) {
+        val fastFlow = runCatching { AppGraph.settings.fastFlow.first() }.getOrDefault(false)
+        if (action == AssistAction.SUGGEST && !fastFlow) {
             loadingIdeas = true
             suggestions = loadSuggestions()
             loadingIdeas = false
         } else {
-            val mayListen = { canListenOnOpen(action, voice.engine != VoiceEngine.Dialog) }
+            val mayListen = { canListenOnOpen(action, fastFlow, voice.engine != VoiceEngine.Dialog) }
             if (mayListen()) {
                 // The microphone opens once the sheet has focus. If focus never arrives, the editor opens instead.
                 withTimeoutOrNull(FOCUS_WAIT_MS) { snapshotFlow { windowInfo.isWindowFocused }.first { it } }

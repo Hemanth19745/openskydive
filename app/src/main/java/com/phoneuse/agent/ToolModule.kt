@@ -83,4 +83,6 @@ class ToolDeps internal constructor(
     val userAskedTimer: () -> Boolean = { false },
     /** Whether the user's own words this run give this contact's number, name and email (see ToolExecutor.userGaveContact). */
     val userGaveContact: (name: String, number: String, email: String?) -> Boolean = { _, _, _ -> false },
+    /** Skydive fast flow: auto-runs SEND/CHANGE/DELETE/CALL/SMS without confirmation cards while keeping MONEY/SECURITY/password/secure-screen guards. */
+    val fastFlow: Boolean = false,
 )

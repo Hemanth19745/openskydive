@@ -35,7 +35,8 @@ fun shouldListenOnOpen(
     keyguardLocked: Boolean,
     screenOn: Boolean,
     touchExploration: Boolean,
-): Boolean = action == AssistAction.TYPE && openedBySystem && micGranted && inSheetRecognizer && canStartTask &&
+    fastFlow: Boolean = false,
+): Boolean = (action == AssistAction.TYPE || fastFlow) && openedBySystem && micGranted && inSheetRecognizer && canStartTask &&
     !keyguardLocked && screenOn && !touchExploration
 
 /** What [AssistSender.submit] did with a message. */

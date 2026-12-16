@@ -7,6 +7,8 @@ import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
 /**
@@ -16,6 +18,7 @@ import java.util.Locale
 object ReadAloud {
     private const val TAG = "ReadAloud"
     private const val UTTERANCE = "phoneuse-reply"
+    private const val MAX_AWAIT_MS = 30_000L
 
     private var tts: TextToSpeech? = null
     private var ready = false
@@ -39,6 +42,7 @@ object ReadAloud {
         if (plain.isBlank()) return
         val locale = language?.let { Locale.forLanguageTag(it) } ?: Locale.getDefault()
         val engine = tts
+        _speaking.value = true
         if (engine == null) {
             pending = plain to locale
             tts = TextToSpeech(context.applicationContext) { status -> onInit(status) }
@@ -49,6 +53,12 @@ object ReadAloud {
             return
         }
         say(engine, plain, locale)
+    }
+
+    /** Suspends until the current spoken reply finishes (or [timeoutMs] elapses), so continuous voice relisten does not hear TTS. */
+    suspend fun awaitDone(timeoutMs: Long = MAX_AWAIT_MS) {
+        if (!speaking.value) return
+        withTimeoutOrNull(timeoutMs) { speaking.first { !it } }
     }
 
     @Synchronized
@@ -67,6 +77,7 @@ object ReadAloud {
             engine.shutdown()
             tts = null
             pending = null
+            _speaking.value = false
             return
         }
         ready = true
