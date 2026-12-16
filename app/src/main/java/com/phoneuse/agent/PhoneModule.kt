@@ -139,7 +139,11 @@ internal class PhoneModule(
                     val days = days(args)
                     val result = a.alarms!!.set(hour, minute, args.str("label").orEmpty(), days,
                         onRequested = { context.recordFact(ActionFact.Native(PhoneOutcome.alarmRequested)) },
-                    ) { userAskedAlarm() || gate!!.confirm(RiskCategory.CHANGE, it) }
+                    ) { summary ->
+                        userAskedAlarm() || kotlinx.coroutines.withContext(com.phoneuse.voice.AlarmTicket(summary)) {
+                            gate!!.confirm(RiskCategory.CHANGE, summary)
+                        }
+                    }
                     reply(result)
                 }
                 "set_timer" -> {

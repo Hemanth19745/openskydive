@@ -172,8 +172,9 @@ shop therefore does not raise money confirmations, but buying buttons still do.
 - `model/WebSearch.stripMarks` removes the hosted search's inline citation marks from the streamed text and the
   final reply. The OpenAI client reads the cited pages from a message's annotations and, for an answer passed to
   `finish`, from the stream's annotation events. The saved reply's search summary counts each cited address once.
-  Searches with the same ordered list of queries share a heading. The sheet lists each cited page once under
-  each heading whose searches found it. The search count includes repeated calls.
+  Searches with the same ordered list of queries share a heading. Pages listed in a results card's footer
+  stay on the card. The sheet lists each remaining citation once under each heading whose searches found it.
+  When the cards cover every citation, the sheet shows just the queries. The search count includes repeated calls.
   The queries and citations are stored with the reply's extras.
 
 ## Notifications

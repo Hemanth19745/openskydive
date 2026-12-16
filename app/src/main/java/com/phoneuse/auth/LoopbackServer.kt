@@ -66,7 +66,7 @@ class LoopbackServer(
         while (true) {
             currentCoroutineContext().ensureActive()
             val remaining = deadline - System.currentTimeMillis()
-            if (remaining <= 0) throw AuthException(tr("Sign-in timed out", "로그인 시간이 지났어요"))
+            if (remaining <= 0) throw AuthException(tr("Sign-in timed out waiting for the browser. Start again on this phone and return to the app after approval.", "브라우저 응답을 기다리다 로그인 시간이 지났어요. 이 기기에서 다시 시작하고 승인 후 앱으로 돌아와 주세요."))
             // Short accept slices so cancellation is noticed promptly.
             server.soTimeout = remaining.coerceAtMost(POLL_MS).toInt().coerceAtLeast(1)
             val client = try {
@@ -106,6 +106,12 @@ class LoopbackServer(
         val error = url.queryParameter("error")
         if (error != null) {
             respond(client, 400, page(tr("Sign-in failed. Please try again in the app", "로그인에 실패했어요. 앱에서 다시 시도해 주세요")))
+            if (error == "3p_login_workspace_scope_denied") {
+                throw AuthException(tr(
+                    "The sign-in provider denied workspace access. Check which account and workspace you selected. The app cannot grant access.",
+                    "로그인 제공자가 워크스페이스 접근을 거부했어요. 선택한 계정과 워크스페이스를 확인해 주세요. 앱에서 권한을 부여할 수 없어요.",
+                ), code = error)
+            }
             val reason = error.lowercase().filter { it in 'a'..'z' || it == '_' }.take(40)
             throw AuthException(tr("Sign-in was cancelled or failed ($reason)", "로그인이 취소되었거나 실패했어요 ($reason)"), code = reason)
         }
@@ -114,7 +120,7 @@ class LoopbackServer(
             respond(client, 400, page(tr("No sign-in code received. Please try again in the app", "로그인 코드가 없어요. 앱에서 다시 시도해 주세요")))
             throw AuthException(tr("Didn't receive a sign-in code", "로그인 코드를 받지 못했어요"))
         }
-        respond(client, 200, page(tr("Signed in. Go back to OpenPhoneUse to finish signing in", "로그인 완료. OpenPhoneUse로 돌아가야 로그인이 끝나요")))
+        respond(client, 200, page(tr("Code received. Return to OpenPhoneUse to finish signing in and check the result.", "로그인 코드를 받았어요. OpenPhoneUse로 돌아가 로그인을 마치고 결과를 확인해 주세요.")))
         return url.queryParameterNames.associateWith { url.queryParameter(it).orEmpty() }
     }
 

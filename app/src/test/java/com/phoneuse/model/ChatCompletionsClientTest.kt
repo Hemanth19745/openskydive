@@ -43,6 +43,21 @@ class ChatCompletionsClientTest {
 
     private fun bodyOf(req: okhttp3.mockwebserver.RecordedRequest) = Json.parseToJsonElement(req.body.readUtf8()).jsonObject
 
+    @Test fun geminiAndCompatibleBackendsForwardTheirOwnKeyToChatPosts() = runBlocking {
+        for (mode in listOf(com.phoneuse.app.AuthMode.GEMINI, com.phoneuse.app.AuthMode.COMPATIBLE)) {
+            val key = "sample-" + mode.name
+            val backend = com.phoneuse.app.ModelBackend.Chat(mode, endpoint(), key)
+            val model = backend.client(ModelOptions("gemini-test", fast = false, effort = "low"), http)
+            server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+            model.next("be helpful", listOf(InputItem.UserText("hello")), listOf(tool)) {}
+            val request = server.takeRequest()
+            assertEquals("POST", request.method)
+            assertEquals("/v1/chat/completions", request.path)
+            assertEquals("Bearer $key", request.getHeader("Authorization"))
+            assertFalse(request.body.readUtf8().contains(key))
+        }
+    }
+
     @Test fun sendsChatCompletionsShapeWithKeyInHeaderOnly() = runBlocking {
         server.enqueue(sse("""{"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}"""))
         client().next("be helpful", listOf(InputItem.UserText("hello")), listOf(tool)) {}

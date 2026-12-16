@@ -34,6 +34,16 @@ class ScreenJournal {
         val shown = before.takeLast(MAX_NAMED).joinToString(", ") { "step ${it.step} (${it.action})" }
         val more = if (before.size > MAX_NAMED) " and ${before.size - MAX_NAMED} more" else ""
         val seen = "Seen before: this screen looks the same as after $shown$more (${before.size + 1} visits)."
+        // A -> B -> A -> B again, even when the agent used a different button or batch.
+        // Don't block a user who deliberately switches tabs. Give the planner a chance to stay on B.
+        if (same.isEmpty() && fromPrint != null && fromPrint != exact) {
+            val last = visits.takeLast(3)
+            if (last.size == 3 && last[0].from == fromPrint && last[0].exact == exact &&
+                last[1].from == exact && last[1].exact == fromPrint) {
+                return "$seen\nRepeated round trip: you reopened this exact screen by another route. " +
+                    "Use the information here. If the recipient is unclear, ask_user rather than reopening the conversation."
+            }
+        }
         if (same.isEmpty()) return seen
         return "$seen\nLoop: step ${same.last().step} did the same thing on the same screen and ended here too. " +
             "Doing it again will not get further. Decide from this screen, try a different way (for example swipe " +

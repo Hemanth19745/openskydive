@@ -140,6 +140,30 @@ class TodayLayoutTest {
         assertEquals(layout, TodayLayout.decode(layout.encode()))
     }
 
+    @Test fun aLayoutFromANewerVersionKeepsKnownTilesThroughTheSeventhRow() {
+        val saved = """{"known":["PARCELS","ALARM","NOTIFICATIONS","EVENTS","SPENDING","FUTURE_KIND"],"slots":[
+            {"kind":"FUTURE_KIND","row":0,"col":0,"width":2},
+            {"kind":"EVENTS","row":0,"col":2,"width":2,"height":6},
+            {"kind":"ALARM","row":6,"col":0,"width":4}]}"""
+        val layout = TodayLayout.decode(saved)
+        assertEquals(listOf(TodaySlot(EVENTS, 0, 2, 2, 6), TodaySlot(ALARM, 6, 0, 4)), layout.slots)
+        assertEquals(layout, layout.move(ALARM, 7, 0))
+        assertEquals(layout, TodayLayout.decode(layout.encode()))
+    }
+
+    @Test fun upgradeLeavesNewTilesInThePickerWhenAllSevenRowsAreFull() {
+        val saved = """{"known":["PARCELS","ALARM","EVENTS","SPENDING"],"slots":[
+            {"kind":"EVENTS","row":0,"col":0,"width":4,"height":7}]}"""
+        val layout = TodayLayout.decode(saved)
+        val events = TodaySlot(EVENTS, 0, 0, 4, 7)
+        assertEquals(listOf(events), layout.slots)
+        assertEquals(layout, layout.put(NOTIFICATIONS, 2))
+
+        val smaller = events.copy(height = 6)
+        val updated = layout.place(smaller).put(NOTIFICATIONS, 4)
+        assertEquals(listOf(smaller, TodaySlot(NOTIFICATIONS, 6, 0, 4)), updated.slots)
+    }
+
     @Test fun invalidSavedSlotsCannotOverlapOrPushCardsOutsideTheBoard() {
         val saved = """{"known":["PARCELS","ALARM","NOTIFICATIONS","EVENTS","SPENDING"],"slots":[
             {"kind":"ALARM","row":0,"col":0,"width":2,"height":2},

@@ -100,6 +100,16 @@ class ScreenJournalTest {
         }
     }
 
+    @Test fun alternateButtonsCanReopenTheSameChat() {
+        val j = ScreenJournal()
+        val list = screen("Chats", "Me")
+        val chat = screen("Me", "Compose")
+        j.revisit(1, "tap avatar", chat, list)
+        j.revisit(2, "back", list, chat)
+        assertTrue(j.revisit(3, "tap title", chat, list)!!.contains("Repeated round trip"))
+        assertNull(j.loopRefusal("type", chat))
+    }
+
     @Test fun digestKeepsTheAppAndFirstLabels() {
         assertEquals("[earlier screen: viva.republica.toss · 자산 | 수익]", ScreenJournal.digest(screen("자산", "수익")))
     }

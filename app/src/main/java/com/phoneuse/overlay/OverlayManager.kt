@@ -89,6 +89,8 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
 
     /** The dock folded to one line (#18); kept across runs until the app process ends. */
     private var dockCollapsed by mutableStateOf(false)
+    private var dockAtTop by mutableStateOf(false)
+    private val dockGravity get() = if (dockAtTop) Gravity.TOP else Gravity.BOTTOM
     private var passDepth = 0
     private var dockHideDepth = 0
     private var captureDepth = 0
@@ -149,7 +151,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
             DOCK_BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.BOTTOM
+            gravity = dockGravity
             @Suppress("DEPRECATION") // the replacement (setFitInsetsTypes) does not cover IME resizing on API 30
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             title = "PhoneUse dock"
@@ -181,6 +183,14 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                 handoffSize = handoffSize,
                 collapsed = dockCollapsed,
                 onCollapse = { dockCollapsed = it },
+                atTop = dockAtTop,
+                onMovePanel = {
+                    if (shown && !closing && state.value.card !is DockCard.HandOff && handoffId == null) {
+                        dockAtTop = !dockAtTop
+                        dp.gravity = dockGravity
+                        applyState()
+                    }
+                },
             )
         }
         wm.addView(dockView, dp)
@@ -400,7 +410,7 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
         params.y = 0
         params.x = 0
         params.width = if (id == null) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT
-        params.gravity = if (id == null) Gravity.BOTTOM else Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        params.gravity = if (id == null) dockGravity else Gravity.TOP or Gravity.CENTER_HORIZONTAL
         // Handoff positions use display coordinates. Apply the safe insets once, in positionHandoff.
         params.flags = withFlag(params.flags, WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, id != null)
         params.fitInsetsTypes = if (id == null) dockFitInsets else 0

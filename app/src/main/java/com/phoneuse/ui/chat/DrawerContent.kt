@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -75,7 +76,7 @@ fun DrawerContent(
     val zone = remember { ZoneId.systemDefault() }
     val groups = remember(conversations, now) { groupConversations(conversations, now, zone) }
 
-    Column(modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.systemBars)) {
+    Column(modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.systemBars).imePadding()) {
         Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,

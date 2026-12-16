@@ -115,14 +115,23 @@ class SettingsStore internal constructor(
      * Saves [baseUrl] (already [CompatibleEndpoints.parse]d). Another server has other model ids, so the model
      * picked for the old one and the one its list offered are dropped.
      */
-    suspend fun setCompatibleBaseUrl(baseUrl: String) {
+    suspend fun saveCompatibleServer(baseUrl: String, apiKey: String) {
+        val key = secretKey(ModelProviders.KEY_COMPATIBLE)
+        val sealed = apiKey.trim().takeIf { it.isNotEmpty() }?.let { sealSecret(it) }
         store.edit { prefs ->
+            if (sealed == null) prefs.remove(key) else prefs[key] = sealed
             if (prefs[COMPATIBLE_BASE_URL] == baseUrl) return@edit
             prefs[COMPATIBLE_BASE_URL] = baseUrl
             prefs.remove(ModelProviders.modelPref(AuthMode.COMPATIBLE))
             prefs.remove(ModelProviders.autoPref(AuthMode.COMPATIBLE))
             prefs.remove(ModelProviders.autoLightPref(AuthMode.COMPATIBLE))
         }
+    }
+
+    internal suspend fun compatibleCredentials(): Pair<String, String> {
+        val prefs = store.data.first()
+        val key = prefs[secretKey(ModelProviders.KEY_COMPATIBLE)]?.let { secrets.open(it) }
+        return prefs[COMPATIBLE_BASE_URL].orEmpty() to key.orEmpty()
     }
 
     suspend fun setProviderKey(mode: AuthMode, v: String) {

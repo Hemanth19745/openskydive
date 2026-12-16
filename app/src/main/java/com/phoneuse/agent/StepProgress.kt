@@ -8,9 +8,9 @@ internal class StepProgress(private val emit: suspend (AgentEvent) -> Unit) {
     private var nextId = 1
     private var previousTap: Any? = null
 
-    suspend fun start(description: String): Int {
+    suspend fun start(description: String, call: InputItem.FunctionCall? = null): Int {
         val id = nextId++
-        emit(AgentEvent.Acting(description, id))
+        emit(AgentEvent.Acting(description, id, call?.let { com.phoneuse.chat.toolSummary(it.name, it.argumentsJson) }))
         return id
     }
 

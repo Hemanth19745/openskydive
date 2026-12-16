@@ -121,8 +121,8 @@ data class TodayLayout(val slots: List<TodaySlot>) {
     companion object {
         const val COLUMNS = 4
         const val MIN_WIDTH = 2
-        // One more row with each new widget kind leaves room to append it on upgrade, even on a full last row.
-        val MAX_ROWS = TodayKind.entries.size + 2
+        // An older version with fewer tile kinds must still be able to read every saved row.
+        const val MAX_ROWS = 7
 
         private val json = Json { ignoreUnknownKeys = true }
         private val order = compareBy<TodaySlot> { it.row }.thenBy { it.col }

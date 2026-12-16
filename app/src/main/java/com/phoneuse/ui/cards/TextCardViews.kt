@@ -39,16 +39,27 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import com.phoneuse.cards.CardAction
 import com.phoneuse.cards.CardActions
 import com.phoneuse.cards.DigestCard
 import com.phoneuse.cards.DigestGroup
 import com.phoneuse.cards.DraftCard
 import com.phoneuse.cards.ResultsCard
+import com.phoneuse.cards.SourceLink
 import com.phoneuse.cards.StatCard
 import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.pu
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+/** The sheet omits these links, so each one needs a label and a target the card can open. */
+internal fun ResultsCard.footerSources(): List<SourceLink> = sources.mapNotNull { source ->
+    val raw = source.url
+    if (!raw.startsWith("https://", ignoreCase = true) && !raw.startsWith("http://", ignoreCase = true)) return@mapNotNull null
+    val url = raw.toHttpUrlOrNull() ?: return@mapNotNull null
+    SourceLink(source.title.ifBlank { url.host }, url.toString())
+}
 
 /** Board "Search": result rows that open their link, then the sources. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -82,10 +93,11 @@ fun ResultsCardView(card: ResultsCard, onAction: (CardAction) -> Unit, modifier:
                 }
             }
         }
-        if (card.sources.isNotEmpty()) {
+        val sources = remember(card.sources) { card.footerSources() }
+        if (sources.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(tr("Sources", "출처"), fontSize = 12.5.sp, color = c.textSub, modifier = Modifier.padding(vertical = 4.dp))
-                for (s in card.sources) {
+                for (s in sources) {
                     Text(
                         "· ${s.title}",
                         Modifier

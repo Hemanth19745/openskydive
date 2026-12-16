@@ -55,10 +55,11 @@ interface ChatRepository {
 object StepsCodec {
     fun encode(steps: List<StepLog>): String = buildJsonArray {
         for (step in steps) {
-            if (step.detail == null) add(step.text)
+            if (step.detail == null && step.diagnostic == null) add(step.text)
             else addJsonObject {
                 put("text", step.text)
-                put("detail", step.detail)
+                step.detail?.let { put("detail", it) }
+                step.diagnostic?.let { put("diagnostic", it) }
                 step.observation?.let { put("observation", it) }
             }
         }
@@ -71,7 +72,7 @@ object StepsCodec {
             if (entry is JsonObject) {
                 val detail = entry["detail"].stringValue()?.takeIf(String::isNotBlank)
                 val observation = if (detail != null) entry["observation"].stringValue()?.takeIf(String::isNotBlank) else null
-                entry["text"].stringValue()?.let { StepLog(it, detail, observation) }
+                entry["text"].stringValue()?.let { StepLog(it, detail, observation, entry["diagnostic"].stringValue()) }
             } else {
                 entry.stringValue()?.let { StepLog(it) }
             }

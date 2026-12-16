@@ -22,6 +22,7 @@ sealed interface ChatCard {
         val summary: String,
         override val id: Long,
         override val conversationId: Long? = null,
+        val alarm: com.phoneuse.voice.AlarmTicket? = null,
     ) : ChatCard
 
     data class Ask(
@@ -58,8 +59,11 @@ class ChatUserGate(
     fun answer(id: Long, text: String): Boolean =
         pending?.takeIf { it.id == id }?.answer?.complete(text) == true
 
-    override suspend fun confirm(category: RiskCategory, summary: String): Boolean =
-        request { ChatCard.Confirm(category, summary, it, conversationId()) } == CONFIRM_YES
+    override suspend fun confirm(category: RiskCategory, summary: String): Boolean {
+        val alarm = kotlin.coroutines.coroutineContext[com.phoneuse.voice.AlarmTicket]
+            ?.takeIf { category == RiskCategory.CHANGE && it.summary == summary }
+        return request { ChatCard.Confirm(category, summary, it, conversationId(), alarm) } == CONFIRM_YES
+    }
 
     override suspend fun ask(question: String, options: List<String>): String =
         request { ChatCard.Ask(question, options, it, conversationId()) }

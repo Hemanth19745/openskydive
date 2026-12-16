@@ -30,6 +30,41 @@ class ChatUserGateTest {
         assertTrue("unknown conversation: shown anywhere", ChatCard.HandOff("x", 1).belongsTo(9))
     }
 
+    @Test fun routineCannotStartAnAlarmMicrophone() = runTest {
+        val gate = ChatUserGate()
+        val ticket = com.phoneuse.voice.AlarmTicket("alarm")
+        val result = async(ticket) { TimedUserGate(gate, 1000).confirm(RiskCategory.CHANGE, "alarm") }
+        testScheduler.runCurrent()
+        assertFalse(ticket.begin())
+        assertTrue(gate.answer(gate.card.value!!.id, ChatUserGate.CONFIRM_NO))
+        assertFalse(result.await())
+    }
+
+    @Test fun onlyNativeAlarmCanUseVoiceAndManualAnswerWins() = runTest {
+        val gate = ChatUserGate()
+        val summary = com.phoneuse.phone.AlarmTool.ALARM_PREFIX + "07:00"
+        val ticket = com.phoneuse.voice.AlarmTicket(summary)
+        val fake = async { gate.confirm(RiskCategory.CHANGE, summary) }
+        advanceUntilIdle()
+        val ordinary = gate.card.value as ChatCard.Confirm
+        assertNull(ordinary.alarm)
+        gate.answer(ordinary.id, ChatUserGate.CONFIRM_NO)
+        assertFalse(fake.await())
+        val payment = async(ticket) { gate.confirm(RiskCategory.MONEY, summary) }
+        advanceUntilIdle()
+        val protected = gate.card.value as ChatCard.Confirm
+        assertNull(protected.alarm)
+        gate.answer(protected.id, ChatUserGate.CONFIRM_NO)
+        assertFalse(payment.await())
+        val alarm = async(ticket) { gate.confirm(RiskCategory.CHANGE, summary) }
+        advanceUntilIdle()
+        val actual = gate.card.value as ChatCard.Confirm
+        assertEquals(ticket, actual.alarm)
+        assertTrue(gate.answer(actual.id, ChatUserGate.CONFIRM_NO))
+        assertFalse(gate.answer(actual.id, ChatUserGate.CONFIRM_YES))
+        assertFalse(alarm.await())
+    }
+
     @Test
     fun confirmTrueOnAllow() = runTest {
         val gate = ChatUserGate()

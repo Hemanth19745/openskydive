@@ -36,12 +36,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.cards.CardAction
+import com.phoneuse.cards.CardSpec
+import com.phoneuse.cards.ResultsCard
 import com.phoneuse.cards.SourceLink
 import com.phoneuse.chat.ReplyExtras
 import com.phoneuse.i18n.tr
 import com.phoneuse.model.Citation
 import com.phoneuse.model.citationUrlKey
 import com.phoneuse.model.indexByUrl
+import com.phoneuse.ui.cards.footerSources
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.pu
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -60,31 +63,37 @@ internal data class SearchSummary(
     val cited: List<SourceLink>,
     val otherQueries: List<String>,
 ) {
-    /** Whether there is anything for the sheet to list. */
-    val hasDetails: Boolean get() = sourceCount > 0 || otherQueries.isNotEmpty()
+    /** The reply's total includes pages already shown in a results card's footer. */
+    val hasPages: Boolean get() = groups.isNotEmpty() || cited.isNotEmpty()
+    val hasDetails: Boolean get() = hasPages || otherQueries.isNotEmpty()
 
     val searchLabel: String get() = tr(if (count == 1) "1 web search" else "$count web searches", "웹 검색 ${count}회")
 
-    /** The queries alone when no page was cited; "Sources cited" when no search is known to have found a cited page. */
+    /** The queries alone when all cited pages are on cards or there are no citations. */
     val sheetTitle: String
         get() = when {
-            sourceCount == 0 -> tr("Searched for", "검색어")
+            !hasPages -> tr("Searched for", "검색어")
             groups.isEmpty() -> tr("Sources cited", "인용한 출처")
             else -> tr("Sources", "출처")
         }
 
     val buttonLabel: String
         get() {
-            if (sourceCount == 0) return searchLabel
+            if (!hasPages) return searchLabel
             if (count == 0) return tr("Sources · $sourceCount", "출처 ${sourceCount}개")
             val sources = tr(if (sourceCount == 1) "1 source cited" else "$sourceCount sources cited", "출처 ${sourceCount}개")
             return "$searchLabel · $sources"
         }
 }
 
-internal fun searchSummary(extras: ReplyExtras): SearchSummary {
-    // All groups use the same title and tap target for a given cited address.
-    val pages = extras.sources.map { Citation(it.title, it.url) }.indexByUrl().mapValues { (_, page) -> SourceLink(page.title, page.url) }
+internal fun searchSummary(extras: ReplyExtras, cards: List<CardSpec> = emptyList()): SearchSummary {
+    // A results card may list only some of the reply's citations. Keep every other page and all queries.
+    val cited = extras.sources.map { Citation(it.title, it.url) }.indexByUrl()
+    val pages = cited.mapValuesTo(linkedMapOf()) { (_, page) -> SourceLink(page.title, page.url) }
+    for (card in cards) {
+        if (card !is ResultsCard) continue
+        for (source in card.footerSources()) pages.remove(source.url.citationUrlKey())
+    }
     val groupedUrls = mutableSetOf<String>()
     val shownQueries = mutableSetOf<String>()
     val urlsByQueries = linkedMapOf<List<String>, MutableSet<String>>()
@@ -102,7 +111,7 @@ internal fun searchSummary(extras: ReplyExtras): SearchSummary {
     }
     return SearchSummary(
         count = maxOf(extras.webSearches, extras.searchDetails.size),
-        sourceCount = pages.size,
+        sourceCount = cited.size,
         groups = urlsByQueries.map { (queries, urls) -> SearchGroup(queries, urls.map(pages::getValue)) },
         cited = pages.filterKeys { it !in groupedUrls }.values.toList(),
         otherQueries = searchesWithoutPages.flatten().distinct().filterNot { it in shownQueries },
@@ -123,7 +132,7 @@ internal fun SearchLine(summary: SearchSummary) {
 @Composable
 internal fun SourcesButton(summary: SearchSummary, onCardAction: (CardAction) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
-    val clickLabel = if (summary.sourceCount == 0) tr("Show search queries", "검색어 보기") else tr("Show sources", "출처 보기")
+    val clickLabel = if (summary.hasPages) tr("Show sources", "출처 보기") else tr("Show search queries", "검색어 보기")
     Row(
         Modifier
             .heightIn(min = 48.dp)
@@ -154,8 +163,7 @@ private fun SourcesSheet(summary: SearchSummary, onCardAction: (CardAction) -> U
     ) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 28.dp).verticalScroll(rememberScrollState())) {
             SheetTitle(summary.sheetTitle)
-            // With no cited page the sheet is the queries alone.
-            if (summary.sourceCount > 0) {
+            if (summary.hasPages) {
                 for (group in summary.groups) {
                     QueryHeading(group.queries)
                     for (page in group.pages) SourceRow(page, onCardAction)

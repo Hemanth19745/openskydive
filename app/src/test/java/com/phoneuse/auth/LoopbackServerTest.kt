@@ -47,7 +47,7 @@ class LoopbackServerTest {
         val code = async(Dispatchers.IO) { LoopbackServer(port, 5_000).awaitCode("s") }
         get(port, "/auth/callback?code=c1&state=s").use {
             assertEquals(200, it.code)
-            assertTrue(it.body!!.string().contains("로그인 완료. OpenPhoneUse로 돌아가야 로그인이 끝나요"))
+            assertTrue(it.body!!.string().contains("로그인 코드를 받았어요. OpenPhoneUse로 돌아가 로그인을 마치고 결과를 확인해 주세요."))
         }
         assertEquals("c1", code.await())
     }
@@ -80,6 +80,15 @@ class LoopbackServerTest {
         assertEquals("access_denied", (e as AuthException).code)
     }
 
+    @Test fun workspaceDenialKeepsTheProviderCode() = runBlocking {
+        val port = freePort()
+        val result = async(Dispatchers.IO) { runCatching { LoopbackServer(port, 5_000).awaitCode("s") } }
+        get(port, "/auth/callback?error=3p_login_workspace_scope_denied&state=s").close()
+        val failure = result.await().exceptionOrNull() as AuthException
+        assertEquals("3p_login_workspace_scope_denied", failure.code)
+        assertTrue(failure.message!!.contains("워크스페이스"))
+    }
+
     @Test fun errorParamIsSanitizedInMessage() = runBlocking {
         val port = freePort()
         val code = async(Dispatchers.IO) { runCatching { LoopbackServer(port, 5_000).awaitCode("s") } }
@@ -96,7 +105,7 @@ class LoopbackServerTest {
             LoopbackServer(freePort(), 200).awaitCode("s")
             fail("expected timeout")
         } catch (e: AuthException) {
-            assertEquals("로그인 시간이 지났어요", e.message)
+            assertTrue(e.message!!.contains("브라우저"))
         }
     }
 

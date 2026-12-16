@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -185,6 +186,7 @@ fun SettingsScreen(
     var permissionsOpen by rememberSaveable { mutableStateOf(false) }
     var licensesOpen by rememberSaveable { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
+    var diagnosticControls by remember { mutableStateOf(com.phoneuse.chat.diagnosticsEnabled(context)) }
     // A shorter retention that would delete conversations at once: (days, how many) until confirmed.
     var shorten by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val modelAuto by settings.modelAuto.collectAsState(true)
@@ -233,6 +235,7 @@ fun SettingsScreen(
         Column(
             Modifier
                 .weight(1f)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
         ) {
@@ -329,6 +332,16 @@ fun SettingsScreen(
                 ValueRow(tr("On the unfolded screen", "펼친 화면에서"), label(UNFOLDED_LABELS, unfolded), onClick = { choice = Choice.UNFOLDED })
                 ValueRow(tr("Speak by voice", "음성으로 말하기"), label(VOICE_LABELS, voice), onClick = { choice = Choice.VOICE })
                 ValueRow(tr("Dictation wait time", "받아쓰기 대기 시간"), label(DICTATION_WAIT_LABELS, dictationWait), onClick = { choice = Choice.DICTATION_WAIT })
+                com.phoneuse.voice.AlarmVoiceSetting { enabled, change ->
+                    SwitchRow(tr("Voice approval for alarms", "알람 음성 승인"),
+                        tr("Reads alarms aloud, then listens for “approve alarm” or “cancel” for 5 seconds. Anyone nearby could answer. Requires offline speech and the phone speaker.",
+                            "알람을 읽고 5초간 ‘알람 승인’ 또는 ‘취소’를 들어요. 주변 사람도 답할 수 있어요. 기기 내 음성 인식과 휴대전화 스피커가 필요해요."), enabled, onChange = change)
+                }
+                SwitchRow(tr("Show diagnostic controls", "진단 도구 표시"),
+                    tr("Record masked tool details for new steps and preview one run before saving.", "새 단계의 도구 정보를 가려서 기록하고 한 작업씩 미리 보고 저장해요."), diagnosticControls) {
+                    com.phoneuse.chat.setDiagnostics(context, it)
+                    diagnosticControls = it
+                }
                 SwitchRow(tr("Read answers aloud", "답 소리 내어 읽기"), tr("Reads the answer when a task finishes", "작업이 끝나면 답을 읽어 줘요"), readAloud) { v -> scope.launch { settings.setReadAloud(v) } }
             }
 
@@ -664,8 +677,8 @@ private fun AccountCard(
     val context = LocalContext.current
     var loginJob by remember { mutableStateOf<Job?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var keyText by rememberSaveable { mutableStateOf("") }
-    var keySaved by remember { mutableStateOf(false) }
+    var keyText by remember(account.mode) { mutableStateOf("") }
+    var keySaved by remember(account.mode) { mutableStateOf(false) }
     var signingOut by remember { mutableStateOf(false) }
     var planWelcome by rememberSaveable { mutableStateOf(false) }
     val planStore = remember(settings) { com.phoneuse.auth.SettingsPlanStore(settings) }
@@ -765,7 +778,7 @@ private fun AccountCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(18.dp), color = c.text, strokeWidth = 2.dp)
                         Spacer(Modifier.width(10.dp))
-                        Text(tr("Finish signing in in your browser", "브라우저에서 로그인을 마쳐 주세요"), Modifier.weight(1f), fontSize = 14.sp, color = c.text2)
+                        Text(tr("Approve in the browser on this phone, then return here. If access is denied, check the account and workspace.", "이 기기의 브라우저에서 승인 후 앱으로 돌아오세요. 접근이 거부되면 계정과 워크스페이스를 확인해 주세요."), Modifier.weight(1f), fontSize = 14.sp, color = c.text2)
                         PuButton(tr("Cancel", "취소"), { loginJob?.cancel() }, kind = ButtonKind.OUTLINE, height = 40.dp, radius = 12.dp, fontSize = 14)
                     }
                 } else if (account.chatGptSignedIn) {
@@ -877,8 +890,11 @@ private fun AccountCard(
                     }
                     PuButton(if (keySaved) tr("Saved", "저장됨") else tr("Save", "저장"), {
                         scope.launch {
-                            settings.setProviderKey(account.mode, keyText)
-                            keySaved = true
+                            val entered = keyText.trim()
+                            settings.setProviderKey(account.mode, entered)
+                            keySaved = settings.providerKey(account.mode).first() == entered && keyText.trim() == entered
+                            if (!keySaved) android.widget.Toast.makeText(context,
+                                tr("Could not verify the saved key", "저장한 키를 확인하지 못했어요"), android.widget.Toast.LENGTH_SHORT).show()
                             onAccountChanged()
                         }
                     }, height = 44.dp, radius = 12.dp, fontSize = 14)
@@ -895,8 +911,8 @@ private fun AccountCard(
 @Composable
 private fun CompatibleServerFields(settings: SettingsStore, account: AccountInfo, scope: CoroutineScope, onAccountChanged: () -> Unit) {
     val c = pu
-    var urlText by rememberSaveable { mutableStateOf(account.compatibleBaseUrl) }
-    var keyText by rememberSaveable { mutableStateOf("") }
+    var urlText by remember { mutableStateOf(account.compatibleBaseUrl) }
+    var keyText by remember(account.mode) { mutableStateOf("") }
     var saved by remember { mutableStateOf(false) }
     var urlError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
@@ -928,6 +944,7 @@ private fun CompatibleServerFields(settings: SettingsStore, account: AccountInfo
                         .background(if (on) c.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
                         .border(1.dp, if (on) c.accentBorder else c.inputBorder, chipShape)
                         .clickable(role = Role.Button) {
+                            if (urlText != p.baseUrl) keyText = ""
                             urlText = p.baseUrl
                             saved = false
                             urlError = null
@@ -938,7 +955,7 @@ private fun CompatibleServerFields(settings: SettingsStore, account: AccountInfo
             }
         }
     }
-    CompatibleField(urlText, { urlText = it; saved = false; urlError = null }, "https://…/v1", secret = false)
+    CompatibleField(urlText, { if (urlText != it) keyText = ""; urlText = it; saved = false; urlError = null }, "https://…/v1", secret = false)
     CompatibleField(
         keyText, { keyText = it; saved = false },
         if (preset?.needsKey == false) tr("API key (leave empty for a local server)", "API 키 (로컬 서버는 비워 두세요)") else tr("API key", "API 키"),
@@ -948,8 +965,12 @@ private fun CompatibleServerFields(settings: SettingsStore, account: AccountInfo
     PuButton(if (saved) tr("Saved", "저장됨") else tr("Save", "저장"), {
         when (val parsed = com.phoneuse.app.CompatibleEndpoints.parse(urlText)) {
             is com.phoneuse.app.CompatibleEndpoints.Parsed.Ok -> scope.launch {
-                settings.setCompatibleBaseUrl(parsed.baseUrl)
-                settings.setProviderKey(AuthMode.COMPATIBLE, keyText)
+                val entered = keyText.trim()
+                settings.saveCompatibleServer(parsed.baseUrl, entered)
+                if (settings.compatibleCredentials() != (parsed.baseUrl to entered)) {
+                    urlError = tr("Could not read back the saved server and key. Save again.", "저장한 서버와 키를 다시 읽지 못했어요. 다시 저장해 주세요.")
+                    return@launch
+                }
                 urlText = parsed.baseUrl
                 saved = true
                 onAccountChanged()
@@ -1094,6 +1115,7 @@ private fun PermissionsPage(permissions: List<PermissionStatus>, onBack: () -> U
         Column(
             Modifier
                 .weight(1f)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
         ) {

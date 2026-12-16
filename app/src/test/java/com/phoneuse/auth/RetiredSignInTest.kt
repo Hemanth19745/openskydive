@@ -62,6 +62,17 @@ class RetiredSignInTest {
         }
     }
 
+    @Test fun serverAndItsKeyChangeTogetherWithoutReplacingGemini() = runBlocking {
+        settings.setProviderKey(AuthMode.GEMINI, " gemini-test ")
+        settings.saveCompatibleServer("https://one.invalid/", " one ")
+        assertEquals("https://one.invalid/" to "one", settings.compatibleCredentials())
+        settings.saveCompatibleServer("https://one.invalid/", "two")
+        assertEquals("https://one.invalid/" to "two", settings.compatibleCredentials())
+        settings.saveCompatibleServer("http://localhost/", "")
+        assertEquals("http://localhost/" to "", settings.compatibleCredentials())
+        assertEquals("gemini-test", settings.providerKey(AuthMode.GEMINI).first())
+    }
+
     @Test fun signingOutOrAnotherAccountEndsThePlanPauseButARefreshDoesNot() = runBlocking {
         planStore.save(planTokens)
         settings.setPlanPausedUntil(123L)

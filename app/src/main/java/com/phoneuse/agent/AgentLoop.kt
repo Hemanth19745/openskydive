@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 sealed interface AgentEvent {
     data object Thinking : AgentEvent
-    data class Acting(val description: String, val stepId: Int? = null) : AgentEvent
+    data class Acting(val description: String, val stepId: Int? = null, val diagnostic: String? = null) : AgentEvent
     data class PlanUpdated(val plan: PlanRevision) : AgentEvent
     data class StepDetail(val stepId: Int, val direct: String, val uncertain: String? = null) : AgentEvent
     data class StepObserved(val stepId: Int, val observation: String) : AgentEvent
@@ -448,7 +448,7 @@ class AgentLoop(
                     }
                 }
                 // A refused call did nothing, so it gets no row.
-                val actionId = if (call.name !in QUIET_TOOLS) progress.start(description) else null
+                val actionId = if (call.name !in QUIET_TOOLS) progress.start(description, call) else null
 
                 val screenBefore = current
                 val before = current?.packageName
@@ -562,7 +562,7 @@ class AgentLoop(
         val helperObservations = StepObservations(describePreviousStep, fromHelper = true)
         val result = helper.run(
             task, doneWhen, steps,
-            onAction = { c, screen -> progress.start("⚡ " + describe(c, screen)) },
+            onAction = { c, screen -> progress.start("⚡ " + describe(c, screen), c) },
             progress = progress, observations = helperObservations,
             onUsage = { u -> emit(AgentEvent.Usage(step, u.inputTokens, u.outputTokens, 0)) },
             interrupted = { steering.pending() },

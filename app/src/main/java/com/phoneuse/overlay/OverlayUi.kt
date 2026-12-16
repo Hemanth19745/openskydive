@@ -167,6 +167,8 @@ fun DockContent(
     handoffSize: IntSize? = null,
     collapsed: Boolean = false,
     onCollapse: (Boolean) -> Unit = {},
+    atTop: Boolean = false,
+    onMovePanel: () -> Unit = {},
 ) {
     val card = state.card
     if (card is DockCard.HandOff) {
@@ -265,6 +267,12 @@ fun DockContent(
                     },
                 )
             }
+            Text(
+                if (atTop) tr("↓ Move panel down", "↓ 패널 아래로") else tr("↑ Move panel up", "↑ 패널 위로"),
+                Modifier.align(Alignment.End).clickable(role = Role.Button, onClick = onMovePanel)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                fontSize = 13.sp, color = c.textSub,
+            )
             if (card == null) {
                 StatusHeader(state.phase, onStop, onCollapse = { onCollapse(true) })
                 LogLines(state)
@@ -490,6 +498,11 @@ private fun ColumnScope.CardBody(card: DockCard, onResult: (String) -> Unit) {
         is DockCard.Confirm -> {
             val look = card.category.look(c)
             val copy = confirmCopy(card.category, card.summary)
+            card.alarm?.let { ticket ->
+                com.phoneuse.voice.AlarmVoiceEffect(ticket, copy, overlay = true) { yes ->
+                    onResult(if (yes) OverlayUserGate.CONFIRM_YES else OverlayUserGate.CONFIRM_NO)
+                }
+            }
             CardHeader(look.icon, look.fg, look.soft, copy.kicker, copy.question)
             ConfirmDetails(copy)
             copy.note?.let { Text(it, fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub) }
