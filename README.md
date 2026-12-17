@@ -10,7 +10,7 @@
 
 <div align="center">
 
-# OpenPhoneUse
+# OpenSkydive
 
 **OpenPhoneUse is an open-source Android app that lets an AI agent operate your phone like a person: it reads the screen, then taps, types, scrolls and moves between apps, entirely on the phone with no PC, root, ADB or Shizuku.**
 
@@ -286,7 +286,7 @@ You can also add a [benchmark task](CONTRIBUTING.md#add-a-benchmark-task) or a t
 If you use OpenPhoneUse in research or a product, please cite it ([CITATION.cff](CITATION.cff)):
 
 ```bibtex
-@software{openphoneuse,
+@software{openskydive,
   author = {hemanth},
   title  = {OpenPhoneUse: an open-source phone-use AI agent that runs on the Android phone itself},
   url    = {https://github.com/hemanth/OpenPhoneUse},
